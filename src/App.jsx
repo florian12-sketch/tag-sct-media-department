@@ -4,7 +4,7 @@ import {
   Menu, X, Globe, Users, ShieldCheck, Camera, Clapperboard, Share2,
   MonitorPlay, Database, BookOpen, CalendarDays, Newspaper, LogIn,
   LogOut, Upload, CheckCircle2, Clock3, ArrowRight, ExternalLink, Plus,
-  Trash2, Image as ImageIcon, Video, FileText
+  Trash2, Image as ImageIcon, Video, FileText, Crown, UserCircle, Save
 } from "lucide-react";
 
 const UNITS = [
@@ -19,11 +19,12 @@ const BRAND = "Tanzania Assemblies of God – Shekinah Calvary Temple";
 
 export default function App(){
   const [session,setSession]=useState(null), [profile,setProfile]=useState(null);
-  const [lang,setLang]=useState("en"), [page,setPage]=useState("home"), [mobile,setMobile]=useState(false);
+  const routeToPage = (path) => path === "/admin-login" ? "admin-login" : path === "/admin-register" ? "admin-register" : path === "/forgot-password" ? "forgot-password" : path === "/reset-password" ? "reset-password" : "home";
+  const [lang,setLang]=useState("en"), [page,setPage]=useState(()=>routeToPage(window.location.pathname)), [mobile,setMobile]=useState(false);
   const [notice,setNotice]=useState(""), [busy,setBusy]=useState(false);
   const [resources,setResources]=useState([]), [announcements,setAnnouncements]=useState([]), [schedule,setSchedule]=useState([]);
-  const [applications,setApplications]=useState([]), [members,setMembers]=useState([]);
-  const [social,setSocial]=useState([]);
+  const [applications,setApplications]=useState([]), [members,setMembers]=useState([]), [adminApplications,setAdminApplications]=useState([]);
+  const [social,setSocial]=useState([]), [leadership,setLeadership]=useState([]);
   const sw=lang==="sw";
   const t=(en,swText)=>sw?swText:en;
 
@@ -33,7 +34,19 @@ export default function App(){
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>setSession(s));
     return ()=>subscription.unsubscribe();
   },[]);
-  useEffect(()=>{ if(session?.user) loadProfile(); else {setProfile(null);setPage("home");} },[session]);
+  useEffect(()=>{ if(session?.user) loadProfile(); else {setProfile(null);} },[session]);
+  useEffect(()=>{
+    const onPopState=()=>setPage(routeToPage(window.location.pathname));
+    window.addEventListener("popstate",onPopState);
+    return ()=>window.removeEventListener("popstate",onPopState);
+  },[]);
+  useEffect(()=>{
+    if(!supabase)return;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event)=>{
+      if(event==="PASSWORD_RECOVERY") setPage("reset-password");
+    });
+    return ()=>subscription.unsubscribe();
+  },[]);
   useEffect(()=>{loadPublicData();},[]);
   useEffect(()=>{if(profile?.role==="admin")loadAdminData();},[profile]);
 
@@ -44,30 +57,41 @@ export default function App(){
   }
   async function loadPublicData(){
     if(!supabase)return;
-    const [r,a,s,links]=await Promise.all([
+    const [r,a,s,links,leaders]=await Promise.all([
       supabase.from("resources").select("*").eq("published",true).order("created_at",{ascending:false}).limit(30),
       supabase.from("announcements").select("*").eq("published",true).order("created_at",{ascending:false}).limit(20),
       supabase.from("schedule_assignments").select("*,profiles(full_name),units(name)").gte("service_date",new Date().toISOString().slice(0,10)).order("service_date").limit(40),
-      supabase.from("social_links").select("*").eq("active",true).order("platform")
+      supabase.from("social_links").select("*").eq("active",true).order("platform"),
+      supabase.from("leadership_positions").select("*,profiles(id,full_name,avatar_url)").eq("active",true).order("sort_order")
     ]);
-    setResources(r.data||[]);setAnnouncements(a.data||[]);setSchedule(s.data||[]);setSocial(links.data||[]);
+    setResources(r.data||[]);setAnnouncements(a.data||[]);setSchedule(s.data||[]);setSocial(links.data||[]);setLeadership(leaders.data||[]);
   }
   async function loadAdminData(){
-    const [apps,mem]=await Promise.all([
+    const [apps,mem,adminApps]=await Promise.all([
       supabase.from("applications").select("*,profiles(full_name,email,phone),application_units(level,units(name))").order("created_at",{ascending:false}),
-      supabase.from("profiles").select("id,full_name,email,phone,role,created_at").order("created_at",{ascending:false})
+      supabase.from("profiles").select("id,full_name,email,phone,role,avatar_url,created_at").order("created_at",{ascending:false}),
+      supabase.from("admin_applications").select("*").order("created_at",{ascending:false})
     ]);
     setApplications(apps.data||[]);setMembers(mem.data||[]);
+    const ids=(adminApps.data||[]).map(x=>x.user_id);
+    const profs=ids.length?await supabase.from("profiles").select("id,full_name,email").in("id",ids):{data:[]};
+    const byId=Object.fromEntries((profs.data||[]).map(x=>[x.id,x]));
+    setAdminApplications((adminApps.data||[]).map(x=>({...x,applicant:byId[x.user_id]||{}})));
   }
   async function signOut(){await supabase.auth.signOut();setNotice(t("Signed out.","Umetoka kwenye akaunti."));}
-  function go(p){setPage(p);setMobile(false);window.scrollTo({top:0,behavior:"smooth"});}
+  function go(p){
+    const paths={"admin-login":"/admin-login","admin-register":"/admin-register","forgot-password":"/forgot-password","reset-password":"/reset-password"};
+    const path=paths[p]||"/";
+    if(window.location.pathname!==path) window.history.pushState({}, "", path);
+    setPage(p);setMobile(false);window.scrollTo({top:0,behavior:"smooth"});
+  }
 
   if(!isConfigured) return <SetupScreen />;
   return <div className="app">
     <div className="topline"><span><b>TAG - SCT</b> · {BRAND}</span><span>{t("Serving through creativity and technology","Kutumikia kupitia ubunifu na teknolojia")}</span></div>
     <header className="header"><a className="brand" href="#" onClick={()=>go("home")}><img src="/tag-sct-logo.webp" /><span><b>TAG - SCT</b><small>{BRAND.toUpperCase()}</small><small>MEDIA DEPARTMENT</small></span></a>
       <nav className={mobile?"nav open":"nav"}>
-        {["home","units","learning","schedule","updates"].map(p=><button key={p} onClick={()=>go(p)} className={page===p?"active":""}>{({home:t("Home","Mwanzo"),units:t("Our Units","Vitengo"),learning:t("Learning Centre","Mafunzo"),schedule:t("Schedule","Ratiba"),updates:t("Updates","Habari")})[p]}</button>)}
+        {["home","units","leadership","learning","schedule","updates"].map(p=><button key={p} onClick={()=>go(p)} className={page===p?"active":""}>{({home:t("Home","Mwanzo"),units:t("Our Units","Vitengo"),learning:t("Learning Centre","Mafunzo"),schedule:t("Schedule","Ratiba"),updates:t("Updates","Habari"),leadership:t("Leadership","Uongozi")})[p]}</button>)}
         {session&&<button onClick={()=>go("dashboard")}>{t("My Portal","Akaunti Yangu")}</button>}
         {profile?.role==="admin"&&<button onClick={()=>go("admin")} className="admin-link">Admin</button>}
       </nav>
@@ -76,14 +100,19 @@ export default function App(){
     {notice&&<div className="notice" onClick={()=>setNotice("")}>{notice}<button>×</button></div>}
     {page==="home"&&<Home t={t} go={go} announcements={announcements} social={social}/>}
     {page==="units"&&<Units t={t}/>}
+    {page==="leadership"&&<Leadership t={t} leaders={leadership}/>}
     {page==="learning"&&<Learning t={t} resources={resources}/>}
     {page==="schedule"&&<Schedule t={t} schedule={schedule}/>}
     {page==="updates"&&<Updates t={t} announcements={announcements} social={social}/>}
     {page==="auth"&&<Auth t={t} setNotice={setNotice} go={go}/>}
+    {page==="admin-login"&&<AdminLogin setNotice={setNotice} go={go}/>}
+    {page==="admin-register"&&<AdminRegister session={session} setNotice={setNotice} go={go}/>}
+    {page==="forgot-password"&&<ForgotPassword setNotice={setNotice} go={go}/>}
+    {page==="reset-password"&&<ResetPassword setNotice={setNotice} go={go}/>}
     {page==="dashboard"&&session&&<MemberPortal t={t} session={session} profile={profile} reload={loadProfile} setNotice={setNotice}/>}
-    {page==="admin"&&profile?.role==="admin"&&<Admin t={t} applications={applications} members={members} resources={resources} reload={loadAdminData} reloadPublic={loadPublicData} setNotice={setNotice}/>}
+    {page==="admin"&&profile?.role==="admin"&&<Admin t={t} applications={applications} adminApplications={adminApplications} members={members} resources={resources} reload={loadAdminData} leadership={leadership} reloadLeadership={loadPublicData} reloadPublic={loadPublicData} setNotice={setNotice}/>}
     {page==="admin"&&profile?.role!=="admin"&&<section className="section"><h2>{t("Administrator access required","Unahitaji ruhusa ya msimamizi")}</h2></section>}
-    <Footer t={t}/>
+    <div className="section" style={{paddingTop:12,paddingBottom:12,textAlign:"center"}}><button className="text-button" onClick={()=>go("admin-login")}>Administrator login</button><button className="text-button" onClick={()=>go("admin-register")}>Apply for administrator access</button></div><Footer t={t}/>
   </div>;
 }
 
@@ -103,39 +132,153 @@ function Schedule({t,schedule}){return <section className="section"><div classNa
 function Updates({t,announcements,social}){return <section className="section"><div className="section-title"><p className="eyebrow">NEWSROOM</p><h2>{t("Sunday services, events & recaps","Ibada za Jumapili, matukio na muhtasari")}</h2></div><div className="cards">{announcements.length?announcements.map(a=><article className="card" key={a.id}><span className="tag">{a.category}</span><h3>{a.title}</h3><p>{a.body}</p>{a.media_url&&<a className="text-link" href={a.media_url} target="_blank" rel="noreferrer">View media <ExternalLink size={14}/></a>}</article>):<Empty text={t("No updates have been published yet.","Bado hakuna taarifa zilizochapishwa.")}/>}</div><h3 className="subheading">{t("Official social platforms","Mitandao rasmi")}</h3><div className="social-list">{social.map(x=><a key={x.id} href={x.url} target="_blank" rel="noreferrer">{x.platform}<ExternalLink size={14}/></a>)}</div></section>}
 function Empty({text}){return <div className="empty"><FileText/><p>{text}</p></div>}
 
-function Auth({t,setNotice,go}){const [mode,setMode]=useState("signup"),[name,setName]=useState(""),[email,setEmail]=useState(""),[phone,setPhone]=useState(""),[password,setPassword]=useState(""),[via,setVia]=useState("email"),[otp,setOtp]=useState(""),[pending,setPending]=useState(false),[busy,setBusy]=useState(false);
+
+async function uploadMemberPhoto(userId,file){
+  if(!file.type.startsWith("image/")||file.size>5*1024*1024)throw new Error("Choose an image under 5 MB.");
+  const ext=(file.name.split(".").pop()||"jpg").toLowerCase();
+  const path=`member-photos/${userId}/${Date.now()}.${ext}`;
+  const {error}=await supabase.storage.from("public-media").upload(path,file,{upsert:true,contentType:file.type});
+  if(error)throw error;
+  const {data}=supabase.storage.from("public-media").getPublicUrl(path);
+  const {error:profileError}=await supabase.from("profiles").update({avatar_url:data.publicUrl}).eq("id",userId);
+  if(profileError)throw profileError;
+  return data.publicUrl;
+}
+
+function Leadership({t,leaders=[]}){
+ const [selected,setSelected]=useState(null);
+ useEffect(()=>{if(leaders.length&&!leaders.some(x=>x.id===selected))setSelected(leaders[0].id)},[leaders]);
+ const current=leaders.find(x=>x.id===selected);
+ const branch=(parentId=null)=>leaders.filter(x=>(x.parent_position_id||null)===parentId).map(x=><div className="org-branch" key={x.id}><button className={`leader-node ${selected===x.id?"chosen":""}`} onClick={()=>setSelected(x.id)}><img src={x.profiles?.avatar_url||"/tag-sct-logo.webp"} alt=""/><b>{x.position_title}</b><small>{x.profiles?.full_name||t("Position vacant","Nafasi wazi")}</small></button>{leaders.some(y=>y.parent_position_id===x.id)&&<div className="org-children">{branch(x.id)}</div>}</div>);
+ return <section className="section leadership-page"><div className="section-title"><p className="eyebrow">TAG - SCT MEDIA & IT</p><h2>{t("Department Leadership & Organizational Structure","Uongozi na Muundo wa Idara")}</h2><p>{t("Select any leadership position to view the full name, photograph and responsibilities of its assigned leader.","Chagua nafasi yoyote kuona jina kamili, picha na majukumu ya kiongozi.")}</p></div>
+ {!leaders.length?<Empty text={t("Leadership positions will appear here once published by an administrator.","Nafasi za uongozi zitaonekana hapa baada ya kuchapishwa na msimamizi.")}/>:<>
+ <div className="org-chart">{branch(null)}</div>
+ {current&&<article className="leader-detail"><img src={current.profiles?.avatar_url||"/tag-sct-logo.webp"} alt={current.profiles?.full_name||"Leader"}/><div><p className="eyebrow">{t("SELECTED LEADER","KIONGOZI ALIYEUCHAGUA")}</p><h3>{current.profiles?.full_name||t("Position vacant","Nafasi wazi")}</h3><b>{current.position_title}</b>{current.description&&<p>{current.description}</p>}{current.term&&<small>{t("Tenure","Muda")}: {current.term}</small>}</div></article>}
+ </>}
+ </section>
+}
+
+function Auth({t,setNotice,go}){const [mode,setMode]=useState("signup"),[name,setName]=useState(""),[email,setEmail]=useState(""),[phone,setPhone]=useState(""),[password,setPassword]=useState(""),[via,setVia]=useState("email"),[otp,setOtp]=useState(""),[photo,setPhoto]=useState(null),[pending,setPending]=useState(false),[busy,setBusy]=useState(false);
 async function submit(e){e.preventDefault();setBusy(true);setNotice("");try{
  if(mode==="signup"){
   const {data,error}=await supabase.auth.signUp({email,password,options:{data:{full_name:name,phone}}});if(error)throw error;
-  if(data.user){await supabase.from("profiles").upsert({id:data.user.id,full_name:name,email,phone,role:"member"});}
+  if(data.user){await supabase.from("profiles").upsert({id:data.user.id,full_name:name,email,phone,role:"member"});if(data.session&&photo)await uploadMemberPhoto(data.user.id,photo);}
   setPending(true);setNotice(t("Check your email for the verification code. If your project sends a confirmation link, follow that link instead.","Angalia barua pepe yako kwa namba ya uthibitisho. Ikiwa umetumiwa kiungo, kifungue kuthibitisha.")); 
  }else if(mode==="login"){const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;go("dashboard");}
- else if(mode==="verify"){const {error}=await supabase.auth.verifyOtp({email,token:otp,type:"signup"});if(error)throw error;setPending(false);go("dashboard");}
+ else if(mode==="verify"){const {error}=await supabase.auth.verifyOtp({email,token:otp,type:"signup"});if(error)throw error;const {data:{user}}=await supabase.auth.getUser();if(user&&photo)await uploadMemberPhoto(user.id,photo);setPending(false);go("dashboard");}
  }catch(err){setNotice(err.message||"Authentication failed.");}finally{setBusy(false)}}
 async function sendPhoneCode(){setBusy(true);try{const {error}=await supabase.auth.signInWithOtp({phone});if(error)throw error;setPending(true);setNotice(t("A phone OTP request was sent. Complete phone authentication using the code.","Ombi la OTP limetumwa. Thibitisha kwa kutumia namba uliyopokea."));}catch(e){setNotice(e.message)}finally{setBusy(false)}}
 return <section className="auth-section"><div className="auth-card"><img src="/tag-sct-logo.webp"/><p className="eyebrow">TAG - SCT MEDIA</p><h2>{mode==="signup"?t("Create your member account","Fungua akaunti ya mwanachama"):mode==="login"?t("Member login","Ingia kwenye akaunti"):t("Verify your email","Thibitisha barua pepe")}</h2><form onSubmit={submit}>
-{mode==="signup"&&<><label>{t("Full name","Jina kamili")}<input required value={name} onChange={e=>setName(e.target.value)} /></label><label>{t("Phone number","Namba ya simu")}<input required value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+255..." /></label></>}
-{mode!=="verify"&&<><label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>{t("Password","Nenosiri")}<input type="password" minLength="8" required value={password} onChange={e=>setPassword(e.target.value)}/></label></>}
+{mode==="signup"&&<><label>{t("Full name","Jina kamili")}<input required value={name} onChange={e=>setName(e.target.value)} /></label><label>{t("Phone number","Namba ya simu")}<input required value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+255..." /></label><label>{t("Profile photograph (optional)","Picha ya mwanachama (si lazima)")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setPhoto(e.target.files?.[0]||null)}/><small className="muted">JPG, PNG or WebP. You can add it later.</small></label></>}
+{mode!=="verify"&&<><label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>{t("Password","Nenosiri")}<input type="password" minLength="6" required value={password} onChange={e=>setPassword(e.target.value)}/></label></>}
 {mode==="verify"&&<label>{t("6-digit email code","Namba ya tarakimu 6")}<input inputMode="numeric" required value={otp} onChange={e=>setOtp(e.target.value)}/></label>}
 <button className="btn gold full" disabled={busy}>{busy?t("Please wait…","Subiri…"):mode==="signup"?t("Create account","Fungua akaunti"):mode==="login"?t("Sign in","Ingia"):t("Verify account","Thibitisha akaunti")}</button></form>
 {mode==="signup"&&<button className="text-button" onClick={()=>{setVia("phone");sendPhoneCode()}}>{t("Use phone OTP instead","Tumia OTP ya simu badala yake")}</button>}
 {mode==="signup"&&<button className="text-button" onClick={()=>setMode("verify")}>{t("I received an email code","Nimepokea namba ya barua pepe")}</button>}
+{mode==="login"&&<button type="button" className="text-button" onClick={()=>go("forgot-password")}>Forgot password?</button>}
 {mode==="login"?<button className="text-button" onClick={()=>setMode("signup")}>{t("New here? Create an account","Huna akaunti? Fungua hapa")}</button>:<button className="text-button" onClick={()=>setMode("login")}>{t("Already registered? Sign in","Una akaunti? Ingia")}</button>}
 <p className="fineprint">{t("Membership applications are subject to administrator approval. Do not share your password or verification code.","Maombi ya uanachama yanahitaji idhini ya msimamizi. Usimpe mtu nenosiri au namba yako ya uthibitisho.")}</p></div></section>}
+
+
+function AdminRegister({session,setNotice,go}){
+ const [name,setName]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[status,setStatus]=useState(null);
+ async function ensureApplication(user){
+   if(!user?.email_confirmed_at) { setStatus("Your email is not verified yet. Open the confirmation email first."); return; }
+   const {data:existing,error:readError}=await supabase.from("admin_applications").select("id,status").eq("user_id",user.id).maybeSingle();
+   if(readError) throw readError;
+   if(existing){setStatus(`Your administrator application is ${existing.status}.`);return;}
+   const fullName=user.user_metadata?.full_name||name||user.email;
+   const {error:profileError}=await supabase.from("profiles").insert({id:user.id,full_name:fullName,email:user.email,role:"member"});
+   if(profileError && !/duplicate|already exists/i.test(profileError.message)) throw profileError;
+   const {error}=await supabase.from("admin_applications").insert({user_id:user.id,full_name:fullName,email:user.email,status:"pending"});
+   if(error) throw error;
+   setStatus("Email verified. Your application is now pending administrator approval.");
+ }
+ useEffect(()=>{let active=true;(async()=>{if(session?.user){try{await ensureApplication(session.user);}catch(e){if(active)setStatus(e.message);}}})();return()=>{active=false};},[session?.user?.id]);
+ async function submit(e){e.preventDefault();setBusy(true);setNotice("");try{
+   const {data,error}=await supabase.auth.signUp({email,password,options:{data:{full_name:name,admin_applicant:true},emailRedirectTo:`${window.location.origin}/admin-register`}});
+   if(error)throw error;
+   if(data.session?.user){await ensureApplication(data.session.user);}else{setSent(true);setStatus("TAG-SCT Admin System: Please check your Gmail inbox and click the confirmation link to activate your email address. Thank you for choosing TAG-SCT IT & Media Department.");}
+ }catch(e){setNotice(e.message||"Unable to register.");}finally{setBusy(false)}}
+ return <section className="auth-section"><div className="auth-card"><img src="/tag-sct-logo.webp" alt="TAG-SCT logo"/><p className="eyebrow">ADMINISTRATOR APPLICATION</p><h2>Apply for admin access</h2>
+ {status&&<div className="portal-status">{status}</div>}
+ {!session?.user&&!sent&&<form onSubmit={submit}><label>Full name<input required autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label><label>Email address<input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" required minLength="8" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="btn gold full" disabled={busy}>{busy?"Submitting…":"Register and verify email"}</button></form>}
+ {session?.user&&<p className="muted">Signed in as {session.user.email}. Your email verification and application status are checked here.</p>}
+ <p className="fineprint">Email verification does not grant administrator privileges. An existing administrator must approve your application. A maximum of five administrators can be active.</p>
+ <button className="text-button" onClick={()=>go("admin-login")}>Administrator login</button><button className="text-button" onClick={()=>go("home")}>Return to website</button></div></section>;
+}
+
+function AdminLogin({setNotice,go}){
+ const [email,setEmail]=useState(""),[password,setPassword]=useState(""),[busy,setBusy]=useState(false);
+ async function submit(e){
+  e.preventDefault();setBusy(true);setNotice("");
+  try{
+   const {data,error}=await supabase.auth.signInWithPassword({email,password});
+   if(error)throw error;
+   const {data:profile,error:profileError}=await supabase.from("profiles").select("role").eq("id",data.user.id).maybeSingle();
+   if(profileError)throw profileError;
+   if(profile?.role!=="admin"){await supabase.auth.signOut();throw new Error("This account does not have administrator access.");}
+   go("admin");
+  }catch(err){setNotice(err.message||"Unable to sign in.");}
+  finally{setBusy(false);}
+ }
+ return <section className="auth-section"><div className="auth-card"><img src="/tag-sct-logo.webp" alt="TAG-SCT logo"/><p className="eyebrow">PRIVATE ADMIN ACCESS</p><h2>Administrator Login</h2><p className="muted">Sign in with your own authorized administrator account.</p><form onSubmit={submit}><label>Email address<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="btn gold full" disabled={busy}>{busy?"Please wait…":"Sign in as administrator"}</button></form><button className="text-button" onClick={()=>go("forgot-password")}>Forgot password?</button><button className="text-button" onClick={()=>go("home")}>Return to website</button></div></section>;
+}
+
+function ForgotPassword({setNotice,go}){
+ const [email,setEmail]=useState(""),[busy,setBusy]=useState(false),[sent,setSent]=useState(false);
+ async function submit(e){
+  e.preventDefault();setBusy(true);setNotice("");
+  try{
+   const redirectTo=`${window.location.origin}/reset-password`;
+   const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo});
+   if(error)throw error;
+   setSent(true);
+  }catch(err){setNotice(err.message||"Unable to send the reset email.");}
+  finally{setBusy(false);}
+ }
+ return <section className="auth-section"><div className="auth-card"><img src="/tag-sct-logo.webp" alt="TAG-SCT logo"/><p className="eyebrow">ACCOUNT RECOVERY</p><h2>Forgot your password?</h2>{sent?<><p>Dear member, if an account exists for that email address, a password-reset link has been sent. Please check your inbox and spam folder.</p><button className="btn gold full" onClick={()=>go("reset-password")}>Open password reset</button></>:<><p>Enter the email address registered to your account. We will email you a secure link to reset your password.</p><form onSubmit={submit}><label>Email address<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><button className="btn gold full" disabled={busy}>{busy?"Sending…":"Send password reset email"}</button></form></>}<button className="text-button" onClick={()=>go("auth")}>Return to member login</button><button className="text-button" onClick={()=>go("admin-login")}>Administrator login</button></div></section>;
+}
+
+function ResetPassword({setNotice,go}){
+ const [password,setPassword]=useState(""),[confirm,setConfirm]=useState(""),[busy,setBusy]=useState(false),[saved,setSaved]=useState(false);
+ async function submit(e){
+  e.preventDefault();setNotice("");
+  if(password.length<6){setNotice("Password must contain at least 6 characters.");return;}
+  if(password!==confirm){setNotice("The passwords do not match.");return;}
+  setBusy(true);
+  try{
+   const {error}=await supabase.auth.updateUser({password});
+   if(error)throw error;
+   setSaved(true);setNotice("Your password has been updated successfully.");
+   await supabase.auth.signOut();
+  }catch(err){setNotice(err.message||"Unable to update password. Please request a new reset link.");}
+  finally{setBusy(false);}
+ }
+ return <section className="auth-section"><div className="auth-card"><img src="/tag-sct-logo.webp" alt="TAG-SCT logo"/><p className="eyebrow">SECURE ACCOUNT RECOVERY</p><h2>Create a new password</h2>{saved?<><p>Your password has been changed. You can now sign in using your new password.</p><button className="btn gold full" onClick={()=>go("auth")}>Member login</button><button className="btn outline full" onClick={()=>go("admin-login")}>Administrator login</button></>:<form onSubmit={submit}><p className="muted">Use at least 6 characters. You can include letters, numbers and symbols.</p><label>New password<input type="password" autoComplete="new-password" minLength="6" required value={password} onChange={e=>setPassword(e.target.value)}/></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength="6" required value={confirm} onChange={e=>setConfirm(e.target.value)}/></label><button className="btn gold full" disabled={busy}>{busy?"Updating…":"Save new password"}</button></form>}<button className="text-button" onClick={()=>go("home")}>Return to website</button></div></section>;
+}
 
 function MemberPortal({t,session,profile,reload,setNotice}){const [units,setUnits]=useState([]),[chosen,setChosen]=useState({}),[skills,setSkills]=useState(""),[consent,setConsent]=useState(false),[application,setApplication]=useState(null),[saving,setSaving]=useState(false);
 useEffect(()=>{(async()=>{const [u,a]=await Promise.all([supabase.from("units").select("*").order("sort_order"),supabase.from("applications").select("*").eq("user_id",session.user.id).maybeSingle()]);setUnits(u.data||[]);setApplication(a.data);if(a.data){const {data}=await supabase.from("application_units").select("unit_id,level").eq("application_id",a.data.id);const o={};(data||[]).forEach(x=>o[x.unit_id]=x.level);setChosen(o)}})()},[]);
 async function apply(e){e.preventDefault();if(!Object.keys(chosen).length){setNotice("Select at least one unit.");return}if(!consent){setNotice("Please confirm your consent.");return}setSaving(true);try{let appId=application?.id;const payload={user_id:session.user.id,status:"pending",skills,consent_text:"I confirm that this is my own voluntary consent to join the TAG – SCT Media Department.",consented_at:new Date().toISOString()};if(appId){const {error}=await supabase.from("applications").update(payload).eq("id",appId);if(error)throw error;await supabase.from("application_units").delete().eq("application_id",appId)}else{const {data,error}=await supabase.from("applications").insert(payload).select().single();if(error)throw error;appId=data.id}const rows=Object.entries(chosen).map(([unit_id,level])=>({application_id:appId,unit_id,level}));const {error}=await supabase.from("application_units").insert(rows);if(error)throw error;setApplication({...application,...payload,id:appId});setNotice("Application submitted for administrator review.");}catch(e){setNotice(e.message)}finally{setSaving(false)}}
-return <section className="section"><div className="section-title"><p className="eyebrow">MEMBER PORTAL</p><h2>{t("Welcome","Karibu")}, {profile?.full_name||session.user.email}</h2><p>{t("Your account is active. Complete your media team application below.","Akaunti yako iko tayari. Kamilisha ombi lako la kujiunga na timu ya habari hapa chini.")}</p></div><div className="portal-status"><b>{t("Application status","Hali ya ombi")}: </b><span className={"status "+(application?.status||"not-submitted")}>{application?.status||"Not submitted"}</span></div><form className="form-panel" onSubmit={apply}><h3>{t("Select your working units","Chagua vitengo vyako")}</h3><p className="muted">{t("You may select multiple units. Choose your experience level for each selected unit.","Unaweza kuchagua vitengo zaidi ya kimoja. Chagua kiwango cha uzoefu kwa kila kitengo.")}</p>{units.map(u=><div className="choice-row" key={u.id}><label><input type="checkbox" checked={!!chosen[u.id]} onChange={e=>setChosen(v=>{const n={...v};if(e.target.checked)n[u.id]="Medium";else delete n[u.id];return n})}/><b>{u.name}</b></label><select disabled={!chosen[u.id]} value={chosen[u.id]||""} onChange={e=>setChosen(v=>({...v,[u.id]:e.target.value}))}>{LEVELS.map(l=><option key={l}>{l}</option>)}</select></div>)}<label className="field-label">{t("Skills and experience notes","Maelezo ya ujuzi na uzoefu")}<textarea rows="3" value={skills} onChange={e=>setSkills(e.target.value)} placeholder="Software, tools, experience, interests…"/></label><label className="consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>{t("I confirm that this is my own voluntary consent to join the TAG – SCT Media Department. I agree to serve responsibly and follow departmental guidelines.","Ninathibitisha kuwa huu ni uamuzi wangu wa hiari kujiunga na Idara ya Habari ya TAG – SCT. Nakubali kutumikia kwa uwajibikaji na kufuata miongozo ya idara.")}</span></label><button className="btn gold" disabled={saving}>{saving?t("Submitting…","Inatuma…"):t("Submit application","Tuma ombi")}</button></form></section>}
+return <section className="section"><div className="section-title"><p className="eyebrow">MEMBER PORTAL</p><h2>{t("Welcome","Karibu")}, {profile?.full_name||session.user.email}</h2><p>{t("Your account is active. Complete your media team application below.","Akaunti yako iko tayari. Kamilisha ombi lako la kujiunga na timu ya habari hapa chini.")}</p></div><div className="portal-status"><b>{t("Application status","Hali ya ombi")}: </b><span className={"status "+(application?.status||"not-submitted")}>{application?.status||"Not submitted"}</span></div><div className="form-panel profile-photo-panel"><h3>Profile photograph (optional)</h3>{profile?.avatar_url&&<img className="member-avatar" src={profile.avatar_url} alt="Member profile"/>}<label className="field-label">Upload or update your passport-size profile photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{await uploadMemberPhoto(session.user.id,f);await reload();setNotice("Profile photograph updated.");}catch(err){setNotice(err.message)}}}/></label></div><form className="form-panel" onSubmit={apply}><h3>{t("Select your working units","Chagua vitengo vyako")}</h3><p className="muted">{t("You may select multiple units. Choose your experience level for each selected unit.","Unaweza kuchagua vitengo zaidi ya kimoja. Chagua kiwango cha uzoefu kwa kila kitengo.")}</p>{units.map(u=><div className="choice-row" key={u.id}><label><input type="checkbox" checked={!!chosen[u.id]} onChange={e=>setChosen(v=>{const n={...v};if(e.target.checked)n[u.id]="Medium";else delete n[u.id];return n})}/><b>{u.name}</b></label><select disabled={!chosen[u.id]} value={chosen[u.id]||""} onChange={e=>setChosen(v=>({...v,[u.id]:e.target.value}))}>{LEVELS.map(l=><option key={l}>{l}</option>)}</select></div>)}<label className="field-label">{t("Skills and experience notes","Maelezo ya ujuzi na uzoefu")}<textarea rows="3" value={skills} onChange={e=>setSkills(e.target.value)} placeholder="Software, tools, experience, interests…"/></label><label className="consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>{t("I confirm that this is my own voluntary consent to join the TAG – SCT Media Department. I agree to serve responsibly and follow departmental guidelines.","Ninathibitisha kuwa huu ni uamuzi wangu wa hiari kujiunga na Idara ya Habari ya TAG – SCT. Nakubali kutumikia kwa uwajibikaji na kufuata miongozo ya idara.")}</span></label><button className="btn gold" disabled={saving}>{saving?t("Submitting…","Inatuma…"):t("Submit application","Tuma ombi")}</button></form></section>}
 
-function Admin({t,applications,members,resources,reload,reloadPublic,setNotice}){const [tab,setTab]=useState("applications"),[title,setTitle]=useState(""),[description,setDescription]=useState(""),[url,setUrl]=useState(""),[type,setType]=useState("video"),[category,setCategory]=useState("Sunday Service"),[body,setBody]=useState("");
-async function approve(id,status){const {error}=await supabase.from("applications").update({status,reviewed_at:new Date().toISOString()}).eq("id",id);setNotice(error?.message||`Application ${status}.`);reload()}
-async function addResource(e){e.preventDefault();const {error}=await supabase.from("resources").insert({title,description,resource_type:type,file_url:url,published:true,created_by:(await supabase.auth.getUser()).data.user.id});setNotice(error?.message||"Resource published.");if(!error){setTitle("");setDescription("");setUrl("");reloadPublic()}}
-async function addNews(e){e.preventDefault();const {error}=await supabase.from("announcements").insert({title,body,category,published:true,created_by:(await supabase.auth.getUser()).data.user.id});setNotice(error?.message||"Announcement published.");if(!error){setTitle("");setBody("");reloadPublic()}}
-return <section className="section"><div className="section-title"><p className="eyebrow">CONTROL PANEL</p><h2>Administrator Dashboard</h2><p>Manage membership, learning resources and department announcements.</p></div><div className="admin-tabs">{["applications","members","resources","news"].map(x=><button className={tab===x?"selected":""} onClick={()=>setTab(x)}>{x}</button>)}</div>
-{tab==="applications"&&<div className="admin-list">{applications.map(a=><article className="admin-item" key={a.id}><div><span className={"status "+a.status}>{a.status}</span><h3>{a.profiles?.full_name||a.profiles?.email}</h3><p>{a.profiles?.email} · {a.profiles?.phone}</p><p>{(a.application_units||[]).map(u=>`${u.units?.name}: ${u.level}`).join(" · ")}</p><small>Submitted {new Date(a.created_at).toLocaleString()}</small></div><div className="actions"><button className="btn small gold" onClick={()=>approve(a.id,"approved")}>Approve</button><button className="btn small outline" onClick={()=>approve(a.id,"rejected")}>Reject</button></div></article>)}{!applications.length&&<Empty text="No applications yet."/ >}</div>}
-{tab==="members"&&<div className="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.full_name}</td><td>{m.email}</td><td>{m.phone}</td><td>{m.role}</td></tr>)}</tbody></table></div>}
-{tab==="resources"&&<><form className="form-panel" onSubmit={addResource}><h3>Publish a learning resource</h3><label className="field-label">Title<input required value={title} onChange={e=>setTitle(e.target.value)}/></label><label className="field-label">Description<textarea value={description} onChange={e=>setDescription(e.target.value)}/></label><label className="field-label">Type<select value={type} onChange={e=>setType(e.target.value)}><option value="video">Video tutorial</option><option value="document">Document</option><option value="lut">LUT / Preset</option><option value="link">External link</option></select></label><label className="field-label">Resource URL<input required type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://..."/></label><button className="btn gold">Publish resource</button></form><div className="admin-list">{resources.map(r=><div className="admin-item" key={r.id}><div><b>{r.title}</b><p>{r.resource_type} · {r.file_url}</p></div></div>)}</div></>}
-{tab==="news"&&<form className="form-panel" onSubmit={addNews}><h3>Publish news or service recap</h3><label className="field-label">Title<input required value={title} onChange={e=>setTitle(e.target.value)}/></label><label className="field-label">Category<input value={category} onChange={e=>setCategory(e.target.value)}/></label><label className="field-label">Content<textarea required rows="5" value={body} onChange={e=>setBody(e.target.value)}/></label><button className="btn gold">Publish announcement</button></form>}
-</section>}
+function Admin({t,applications,adminApplications=[],members,resources,reload,reloadPublic,setNotice,leadership=[],reloadLeadership}){
+ const [tab,setTab]=useState("applications"),[title,setTitle]=useState(""),[description,setDescription]=useState(""),[url,setUrl]=useState(""),[type,setType]=useState("video"),[category,setCategory]=useState("Sunday Service"),[body,setBody]=useState("");
+ const [position,setPosition]=useState(""),[leaderId,setLeaderId]=useState(""),[parentId,setParentId]=useState(""),[leaderDescription,setLeaderDescription]=useState(""),[term,setTerm]=useState(""),[editingLeader,setEditingLeader]=useState(null),[sortOrder,setSortOrder]=useState(1);
+ async function approve(id,status){const {error}=await supabase.from("applications").update({status,reviewed_at:new Date().toISOString()}).eq("id",id);setNotice(error?.message||`Application ${status}.`);reload()}
+ async function reviewAdminApplication(id,decision){const fn=decision==="approved"?"approve_admin_application":"reject_admin_application";const {data,error}=await supabase.rpc(fn,{application_id:id});setNotice(error?.message||data||`Application ${decision}.`);if(!error)reload()}
+ async function addResource(e){e.preventDefault();const {error}=await supabase.from("resources").insert({title,description,resource_type:type,file_url:url,published:true,created_by:(await supabase.auth.getUser()).data.user.id});setNotice(error?.message||"Resource published.");if(!error){setTitle("");setDescription("");setUrl("");reloadPublic()}}
+ async function addNews(e){e.preventDefault();const {error}=await supabase.from("announcements").insert({title,body,category,published:true,created_by:(await supabase.auth.getUser()).data.user.id});setNotice(error?.message||"Announcement published.");if(!error){setTitle("");setBody("");reloadPublic()}}
+ function editLeader(x){setEditingLeader(x.id);setPosition(x.position_title);setLeaderId(x.profile_id||"");setParentId(x.parent_position_id||"");setLeaderDescription(x.description||"");setTerm(x.term||"");setSortOrder(x.sort_order||1)}
+ async function saveLeader(e){e.preventDefault();const payload={position_title:position,profile_id:leaderId||null,parent_position_id:parentId||null,description:leaderDescription,term,sort_order:Number(sortOrder),active:true};const result=editingLeader?await supabase.from("leadership_positions").update(payload).eq("id",editingLeader):await supabase.from("leadership_positions").insert(payload);if(result.error){setNotice(result.error.message);return}setNotice("Leadership position saved.");setEditingLeader(null);setPosition("");setLeaderId("");setParentId("");setLeaderDescription("");setTerm("");setSortOrder(leadership.length+1);reloadLeadership?.()}
+ async function removeLeader(id){if(!window.confirm("Remove this leadership position?"))return;const {error}=await supabase.from("leadership_positions").delete().eq("id",id);setNotice(error?.message||"Position removed.");reloadLeadership?.()}
+ return <section className="section"><div className="section-title"><p className="eyebrow">CONTROL PANEL</p><h2>Administrator Dashboard</h2><p>Manage membership, leadership, learning resources and department announcements.</p></div><div className="admin-tabs">{["applications","admin applicants","members","leadership","resources","news"].map(x=><button key={x} className={tab===x?"selected":""} onClick={()=>setTab(x)}>{x}</button>)}</div>
+ {tab==="applications"&&<div className="admin-list">{applications.map(a=><article className="admin-item" key={a.id}><div><span className={"status "+a.status}>{a.status}</span><h3>{a.profiles?.full_name||a.profiles?.email}</h3><p>{a.profiles?.email} · {a.profiles?.phone}</p><p>{(a.application_units||[]).map(u=>`${u.units?.name}: ${u.level}`).join(" · ")}</p><small>Submitted {new Date(a.created_at).toLocaleString()}</small></div><div className="actions"><button className="btn small gold" onClick={()=>approve(a.id,"approved")}>Approve</button><button className="btn small outline" onClick={()=>approve(a.id,"rejected")}>Reject</button></div></article>)}{!applications.length&&<Empty text="No applications yet."/ >}</div>}
+ {tab==="admin applicants"&&<div className="admin-list">{adminApplications.map(a=><article className="admin-item" key={a.id}><div><span className={`status ${a.status}`}>{a.status}</span><h3>{a.full_name||a.applicant?.full_name||"Applicant"}</h3><p>{a.email||a.applicant?.email||""}</p><small>Submitted {new Date(a.created_at).toLocaleString()}</small></div>{a.status==="pending"&&<div className="actions"><button className="btn small gold" onClick={()=>reviewAdminApplication(a.id,"approved")}>Approve</button><button className="btn small outline" onClick={()=>reviewAdminApplication(a.id,"rejected")}>Reject</button></div>}</article>)}{!adminApplications.length&&<Empty text="No administrator applications yet."/>}<p className="fineprint">Approvals require verified email and an available administrator slot. The database enforces the maximum of five administrators.</p></div>}
+ {tab==="members"&&<div className="table-wrap"><table><thead><tr><th>Photo</th><th>Name</th><th>Email</th><th>Phone</th><th>Role</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.avatar_url?<img className="table-avatar" src={m.avatar_url}/>:<UserCircle/>}</td><td>{m.full_name}</td><td>{m.email}</td><td>{m.phone}</td><td>{m.role}</td></tr>)}</tbody></table></div>}
+ {tab==="leadership"&&<div className="leadership-admin"><form className="form-panel" onSubmit={saveLeader}><h3>{editingLeader?"Edit leadership position":"Add leadership position"}</h3><label className="field-label">Position title<input required value={position} onChange={e=>setPosition(e.target.value)} placeholder="e.g. IT & Media Leader"/></label><label className="field-label">Assign registered member<select value={leaderId} onChange={e=>setLeaderId(e.target.value)}><option value="">Vacant / not assigned</option>{members.map(m=><option key={m.id} value={m.id}>{m.full_name||m.email}</option>)}</select></label><label className="field-label">Reports to / parent position<select value={parentId} onChange={e=>setParentId(e.target.value)}><option value="">Top-level position</option>{leadership.filter(x=>x.id!==editingLeader).map(x=><option key={x.id} value={x.id}>{x.position_title}</option>)}</select></label><label className="field-label">Responsibilities / description<textarea rows="3" value={leaderDescription} onChange={e=>setLeaderDescription(e.target.value)}/></label><label className="field-label">Tenure / term<input value={term} onChange={e=>setTerm(e.target.value)} placeholder="e.g. 2026–2027"/></label><label className="field-label">Display order<input type="number" min="1" value={sortOrder} onChange={e=>setSortOrder(e.target.value)}/></label><div className="actions"><button className="btn gold"><Save size={15}/>Save position</button>{editingLeader&&<button type="button" className="btn outline" onClick={()=>{setEditingLeader(null);setPosition("");setLeaderId("");setParentId("");setLeaderDescription("");setTerm("")}}>Cancel</button>}</div></form><div className="admin-list">{leadership.map(x=><article className="admin-item" key={x.id}><div className="leader-admin-person">{x.profiles?.avatar_url?<img src={x.profiles.avatar_url}/>:<UserCircle/>}<div><b>{x.position_title}</b><p>{x.profiles?.full_name||"Vacant"}</p><small>{x.term||"No term specified"}</small></div></div><div className="actions"><button className="btn small outline" onClick={()=>editLeader(x)}>Edit</button><button className="btn small outline" onClick={()=>removeLeader(x.id)}>Remove</button></div></article>)}</div></div>}
+ {tab==="resources"&&<><form className="form-panel" onSubmit={addResource}><h3>Publish a learning resource</h3><label className="field-label">Title<input required value={title} onChange={e=>setTitle(e.target.value)}/></label><label className="field-label">Description<textarea value={description} onChange={e=>setDescription(e.target.value)}/></label><label className="field-label">Type<select value={type} onChange={e=>setType(e.target.value)}><option value="video">Video tutorial</option><option value="document">Document</option><option value="lut">LUT / Preset</option><option value="link">External link</option></select></label><label className="field-label">Resource URL<input required type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://..."/></label><button className="btn gold">Publish resource</button></form><div className="admin-list">{resources.map(r=><div className="admin-item" key={r.id}><div><b>{r.title}</b><p>{r.resource_type} · {r.file_url}</p></div></div>)}</div></>}
+ {tab==="news"&&<form className="form-panel" onSubmit={addNews}><h3>Publish news or service recap</h3><label className="field-label">Title<input required value={title} onChange={e=>setTitle(e.target.value)}/></label><label className="field-label">Category<input value={category} onChange={e=>setCategory(e.target.value)}/></label><label className="field-label">Content<textarea required rows="5" value={body} onChange={e=>setBody(e.target.value)}/></label><button className="btn gold">Publish announcement</button></form>}
+ </section>}
 function Footer({t}){return <footer><div><b>TAG - SCT MEDIA DEPARTMENT</b><span>{BRAND}</span></div><p>© {new Date().getFullYear()} TAG - SCT. {t("Creativity · Technology · Service","Ubunifu · Teknolojia · Huduma")}</p></footer>}
