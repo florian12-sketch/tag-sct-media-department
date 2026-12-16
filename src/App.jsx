@@ -20,6 +20,8 @@ const isAdministratorRole = (role) => role === "admin" || role === "super_admin"
 
 export default function App(){
   const [session,setSession]=useState(null), [profile,setProfile]=useState(null);
+  const [showIntro,setShowIntro]=useState(true);
+  useEffect(()=>{const timer=setTimeout(()=>setShowIntro(false),5000);return ()=>clearTimeout(timer);},[]);
   const routeToPage = (path) => path === "/admin-login" ? "admin-login" : path === "/admin-register" ? "admin-register" : path === "/forgot-password" ? "forgot-password" : path === "/reset-password" ? "reset-password" : "home";
   const [lang,setLang]=useState("en"), [page,setPage]=useState(()=>routeToPage(window.location.pathname)), [mobile,setMobile]=useState(false);
   const [notice,setNotice]=useState(""), [busy,setBusy]=useState(false);
@@ -90,6 +92,9 @@ export default function App(){
 
   if(!isConfigured) return <SetupScreen />;
   return <div className="app">
+    {showIntro&&<div role="presentation" style={{position:"fixed",inset:0,zIndex:99999,background:"#000",display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <video src="/tag-sct-intro.mp4" autoPlay muted playsInline preload="auto" onEnded={()=>setShowIntro(false)} aria-label="TAG-SCT Media and IT opening video" style={{display:"block",width:"100%",height:"100%",maxWidth:"100vw",maxHeight:"100vh",objectFit:"contain"}}/>
+    </div>}
     <div className="topline"><span><b>TAG - SCT</b> · {BRAND}</span><span>{t("Serving through creativity and technology","Kutumikia kupitia ubunifu na teknolojia")}</span></div>
     <header className="header"><a className="brand" href="#" onClick={()=>go("home")}><img src="/tag-sct-logo.webp" /><span><b>TAG - SCT</b><small>{BRAND.toUpperCase()}</small><small>MEDIA DEPARTMENT</small></span></a>
       <nav className={mobile?"nav open":"nav"}>
